@@ -43,74 +43,63 @@ _MACRO_MAX_TOKENS = 500
 # First generation plus two repairs.
 _MACRO_MAX_ATTEMPTS = 3
 
-MACRO_SYNTAX_GUIDE = """You are writing macros for World of Warcraft version 3.3.5a (Wrath of the Lich King private server). Follow these syntax rules exactly:
+MACRO_SYNTAX_GUIDE = """You are writing macros for World of Warcraft version 3.3.5a (Wrath of the Lich King private server). Follow these 3.3.5a rules exactly:
 
 MACRO BASICS
-- One command per line. The whole macro must stay under 255 characters.
-- First line is usually the metacommand: #showtooltip SpellName (sets icon and tooltip).
+- One command per line. The whole macro must stay within 255 characters (the client's macro EditBox cap; stored bodies truncate at 256 UTF-8 characters).
+- First line is usually the metacommand #showtooltip SpellName (or #show). Lines starting with # or - are never executed.
 - Only 3.3.5a syntax exists. NEVER use modern retail syntax such as [@cursor], [known:...], /castgear, or spells that did not exist in WotLK.
+- A command whose arguments are exactly none stops macro parsing at that line.
+
+CONDITIONS ([...] options in front of a command's arguments)
+- Commas INSIDE one bracket group mean AND (all must be true): [flyable,nocombat].
+- ADJACENT bracket groups on one line mean OR - the first satisfied group wins: /targetenemy [noexists][dead][noharm] fires when the target is missing OR dead OR friendly.
+- An empty group [] is always true.
+- ";" separates conditional clauses: /cast [mod:shift] Cleave; Cleave - the first matching clause is used; a clause without conditions is the default.
+- A lowercase prefix "no" (on tokens longer than 2 characters) negates a condition, arguments included: nodead, nomod, nomod:shift/ctrl, nostance:1.
+- Condition names are lowercase and case-sensitive. Arguments follow ":" and are separated with "/" (any of them matches): mod:shift/ctrl = shift OR ctrl held. Bare [mod] / [modifier] = any modifier held.
+- target=Unit or @Unit sets the conditional target for that group without changing your real target: /cast [@mouseover,harm] Moonfire; Moonfire
+- Conditions marked (*) also accept :0 / :1 to compare the boolean value, e.g. [dead:0] or [combat:1].
+
+3.3.5a CONDITION NAMES
+- combat*, exists*, help*, harm*, party*, raid*, dead*, flyable*, indoors*, outdoors*, swimming*, flying*, mounted*, stealth*
+- group[:party|:raid] (no argument = any group)
+- stance:N / form:N (shapeshift form/stance number; no argument = any form)
+- mod / modifier (any modifier), mod:shift, mod:ctrl, mod:alt, nomod
+- button (alias btn):N or LeftButton / RightButton / MiddleButton (mouse button used)
+- actionbar:N / bar:N (current action bar page, 1-6), bonusbar:N (bonus bar offset)
+- equipped:Shield / equipped:Two-Hand / equipped:Head (slot type name) or item class text; worn: is the same
+- channeling[:SpellName] (no argument = any channel)
+- pet[:family|:PetName], nopet
+- spec:1, spec:2 (active talent group)
+- vehicleui, unithasvehicleui (vehicle UI on the player / on the target unit)
+- cursor[:item|money|spell|merchant|macro|guildbankmoney|equipmentset]
+
+CONDITIONAL CHAINS
+- /cast [condition] SpellA; SpellB -> first matching clause wins; trailing SpellB is the unconditional default.
+- /cast [@mouseover,harm] Kidney Shot; Kidney Shot
+
+CASTSEQUENCE RESETS
+- /castsequence [conditions] reset=n/target/combat/shift/alt/ctrl Spell1, Spell2, ...
+- Combine reset conditions with "/": reset=combat/10, reset=target/5, reset=shift/15
+- n = seconds of inactivity; target = target changed; combat = leaving combat; shift/ctrl/alt = used with that key held (valid 3.3.5a syntax).
+- /castsequence also takes conditional ";" chains: /castsequence [nohelp]reset=shift/15 Charge,Intercept,Charge;[help]Intervene
 
 TARGETING COMMANDS
-- /targetenemy [options]  target the nearest hostile unit; /targetfriend for friendly units; /targetexact PlayerName
-- /focus Unit, /clearfocus, /cleartarget, /assist PlayerName
-- These accept the same [options] as /cast, e.g. /targetenemy [noexists]
-
-CORE COMMANDS
-- /cast SpellName            cast a spell (aliases: /spell)
-- /castsequence reset=X Spell1, Spell2, ...   cast in order; comma-separated list
-- /castrandom Spell1, Spell2 cast a random one from the list
-- /use ItemName              use an item; /use 13 and /use 14 use trinket slots 1 and 2
-- /equip ItemName            equip an item
-- /stopcasting, /startattack, /stopattack
-- /cancelaura AuraName, /cancelform, /stopmacro [conditions]
-- /castglyph GlyphName
-
-CONDITIONS IN SQUARE BRACKETS (comma-combine several = ALL must be true: [flyable,nocombat])
-- Put "no" in front of a condition to invert it (lowercase, any token over 2 chars, arguments included): nodead, nocombat, nostealth, noswimming, nomounted, noflyable, nopet, noexists, nomod:shift/ctrl, nostance:1
-- mod / modifier (no argument = any modifier held), mod:shift, mod:ctrl, mod:alt, nomod; slash-combine modifiers: mod:shift/ctrl (shift OR ctrl held), nomod:shift/ctrl (neither held)
-- button:N or btn:N (which mouse button clicked the macro: 1-5 or LeftButton / RightButton / MiddleButton; names case-insensitive)
-- harm (target is hostile), nohelp; help (target is friendly), noharm
-- dead, nodead, exists, noexists
-- combat, nocombat, stealth, nostealth
-- flying (you are flying), flyable (zone allows flying), noflyable
-- outdoors, indoors, swimming, noswimming, mounted, nomounted
-- pet, nopet, pet:type
-- party (target is in your party), raid, group:party, group:raid
-- channeling:SpellName (you are channeling that spell)
-- stance:# or form:# (shapeshift form number, e.g. stance:1, stance:2, stance:3; no number = any form)
-- equipped:ItemName or equipped:SlotType (e.g. equipped:Shield, equipped:Two-Hand); worn:... works the same
-- spec:1, spec:2 (active talent group)
-- actionbar:# (which action bar the macro button sits on), bonusbar:# (bonus action bar offset), vehicleui, unithasvehicleui (vehicle UI on you / on the target unit)
-- cursor:item|money|spell|merchant|macro|guildbankmoney|equipmentset (what the cursor holds)
-- An empty group [] is always true.
-- Boolean conditions (combat, exists, help, harm, party, raid, dead, flyable, indoors, outdoors, swimming, flying, mounted, stealth) also accept :0 / :1 to compare the value: [dead:0], [combat:1]
+- /targetenemy [options] (nearest hostile), /targetfriend, /targetenemyplayer, /targetfriendplayer, /targetparty, /targetraid, /targetexact Name, /target Name (alias /tar), /targetlasttarget, /targetlastenemy, /targetlastfriend
+- /focus Unit, /clearfocus, /cleartarget, /assist Name, /follow Name
 - target=UnitId casts on a unit WITHOUT changing your current target. Shorthand @UnitId: @mouseover, @target, @targettarget, @focus, @pet, @player, @party1..4, @raid1..4
 - Example: /cast [@mouseover,help] Flash of Light; Flash of Light
 
-CONDITIONAL CHAINS
-- /cast [condition] SpellA; SpellB  -> first matching condition wins; the trailing SpellB is the unconditional default.
-- /cast [@mouseover,harm] Kidney Shot; Kidney Shot
-
-MULTIPLE BRACKET GROUPS ON ONE LINE
-- Conditions inside ONE bracket group combine with commas: ALL must be true (AND).
-- Adjacent bracket groups combine with OR: the command fires when ANY group is fully true. /targetenemy [noexists][dead][noharm] retargets when the target is missing, dead, or friendly — valid, long-used 3.3.5a syntax.
-- Never tell a player that adjacent bracket groups are invalid syntax; they work in 3.3.5a and are the way to express OR.
-
-CASTSEQUENCE RESETS
-- reset=X where X is: combat, target, shift, ctrl, alt, or a number of seconds (reset=10)
-- Combine several with "/": reset=combat/10, reset=target/5, reset=shift/15
-- Modifier resets are valid 3.3.5a syntax: reset=shift resets the sequence when shift is pressed
-- /castsequence also takes conditional chains like /cast: /castsequence [nohelp]Charge,Intercept;[help]Intervene
-
-PET COMMANDS
-- /petattack, /petpassive, /petdefensive, /petstay, /petfollow
-- /petautocaston SpellName, /petautocastoff SpellName
+CORE COMMANDS
+- /cast SpellName (alias /spell), /castrandom Spell1, Spell2, /castsequence ...
+- /use ItemName (slots: /use 13, /use 14), /use [@mouseover] ItemName
+- /equip ItemName, /equipslot N ItemName, /equipset Name, /click ButtonName
+- /stopcasting, /startattack, /stopattack, /cancelaura AuraName, /cancelform, /stopmacro [conditions], /dismount, /stand
+- /changeactionbar N (1-6), /swapactionbar A B
+- /petattack, /petfollow, /petstay, /petdefensive, /petpassive, /petautocaston Spell, /petautocastoff Spell, /petautocasttoggle Spell
 - Summoning: /cast [nopet] Call Pet 1
-
-OTHER USABLE COMMANDS
-- Chat: /say, /y, /p, /ra (raid), /g, /rw, /whisper PlayerName, text
-- /target (alias /tar), /dismount, /stand, /invite, /ginvite
-- /run and /script execute Lua, but prefer plain macro commands.
+- Chat: /say, /yell, /p, /ra (raid), /g, /rw, /w Name, /e, /run and /script (Lua; prefer plain commands)
 
 ADVANCED EXAMPLES (verified working 3.3.5a macros)
 
@@ -134,6 +123,121 @@ Tank cooldowns on modifier keys:
 /cast [nostance:2]Defensive Stance
 /castsequence [nomod:ctrl/shift]Shield Block;[mod:shift] reset=60 Last Stand,Lifeblood,Enraged Regeneration;[mod:ctrl]Shield Wall
 /use [mod:shift/ctrl]14
+
+Revenge (castsequence chain, modifier reset):
+#showtooltip
+/targetenemy [noexists][dead][noharm]
+/startattack [harm,nodead]
+/castsequence [mod:ctrl]Heroic Strike;reset=shift/3 Revenge,Heroic Strike
+/cast [mod:shift]Cleave
+
+
+
+CLASS EXAMPLES FROM THE ERA WIKI
+
+Healer (Any) - Heal priority template (alt=self, mouseover, target, target's target, self) (3.3.3):
+#showtooltip
+/cast [mod:alt,@player][@mouseover,help,nodead][@mouseovertarget,help,nodead][help,nodead][@targettarget,help,nodead][@player] Flash Heal
+
+Healer (Any) - Heal target's target when target is unfriendly (3.3.3):
+#showtooltip
+/cast [mod:alt,@player][help,nodead][@targettarget,help,nodead][] Flash Heal
+
+Death Knight - Strangulate / Mind Freeze on mouseover (3.3.3):
+#showtooltip Strangulate
+/cast [target=mouseover,exists] Strangulate; Strangulate
+/cast [target=mouseover,exists] Mind Freeze; Mind Freeze
+
+Death Knight - Death Grip a named target (Power Spark), guarded by /stopmacro (3.1.3):
+#showtooltip
+/cleartarget
+/clearfocus
+/tar Power Spark
+/stopmacro [@target,noexists]
+/focus
+/cast [@focus] Death Grip
+
+Druid - Mouseover Swiftmend (fallback to target, then self) (3.1.1):
+#showtooltip
+/cast [target=mouseover,help,nodead][help][target=player] Swiftmend
+
+Druid - Lazy bear tanking castsequence (3.1.1):
+#showtooltip
+/castsequence reset=4 Mangle (Bear), Lacerate, Swipe (Bear), Lacerate
+
+Hunter - Misdirection chain (focus, pet, default) (wiki):
+#showtooltip
+/cast [target=focus,help] Misdirection; [target=pet,exists] Misdirection; Misdirection
+
+Hunter - Bestial Wrath burst opener (WotLK):
+#showtooltip Bestial Wrath
+/use Potion of Speed
+/cast Bestial Wrath
+/cast Intimidation
+/petattack
+
+Mage - Instant Polymorph to focus (Presence of Mind in combat) (WotLK):
+#showtooltip Polymorph
+/stopcasting
+/use [combat] Presence of Mind
+/use [@focus] Polymorph
+
+Mage - One-button conjure / ritual / eat (3.3.5):
+#showtooltip
+/cast [btn:2][mod:shift] Conjure Refreshment
+/cast [btn:3][mod:ctrl] Ritual of Refreshment
+/stopmacro [mod]
+/use [btn:1] Conjured Mana Strudel
+
+Paladin - Taunt: mouseover friendly -> Righteous Defense; mouseover/target hostile -> Hand of Reckoning (3.3.2):
+#showtooltip
+/cast [@mouseover,help,nodead][help,nodead] Righteous Defense; [@mouseover,harm,nodead][harm,nodead][] Hand of Reckoning
+
+Paladin - Seal and libram swap by mouse button (3.2):
+#showtooltip
+/cast [button:1] Seal of Corruption; [button:2] Seal of Command
+/equip [button:1] Libram of valiance; [button:2] Deadly Gladiator's Libram of Fortitude
+
+Priest - Guardian Spirit: alt=self, ctrl=target, focus if friendly, else target (3.3.3a):
+#showtooltip
+/cast [mod:alt,target=player][mod:ctrl,target=target][target=focus,exists,nodead,noharm][target=target] Guardian Spirit
+
+Rogue - Stealth / Cloak of Shadows / Vanish by combat state (wiki):
+#showtooltip
+/castsequence [combat] reset=60 Cloak of Shadows, Vanish; Stealth
+
+Rogue - Tricks of the Trade or Killing Spree on target (wiki):
+#showtooltip Killing Spree
+/target [target=target,help] targettarget; party1
+/cast [help] Tricks of the Trade; [harm] Killing Spree
+
+Shaman - One button harm or heal (WotLK):
+/cast [harm] Lightning Bolt; [help] Healing Wave
+
+Shaman - Focus interrupt with Wind Shear (WotLK):
+#showtooltip Wind Shear
+/dismount
+/stopcasting
+/cast [target=focus,exists] Wind Shear
+/cast Wind Shear
+/cast Lightning Bolt
+
+Warlock - Summon any demon by modifier (3.3.5):
+#showtooltip [mod:shift] Summon Voidwalker;[mod:ctrl] Summon Succubus;[mod:alt] Summon Felhunter;[nomod] Summon Imp
+/cast [mod:shift] Summon Voidwalker;[mod:ctrl] Summon Succubus;[mod:alt] Summon Felhunter;[nomod] Summon Imp
+
+Warlock - Faster Imp casting (Firebolt on pet target, then Incinerate) (3.3):
+#showtooltip Incinerate
+/cast [target=pettarget,exists] Firebolt
+/cast Incinerate
+
+Warlock - Haunt then Curse of Exhaustion (combined reset) (3.1.3):
+#showtooltip
+/castsequence reset=target/combat/5 Haunt, Curse of Exhaustion
+
+Warrior - Mouseover taunt (alt+mouseover, target, target's target) (3.3.5):
+#showtooltip
+/cast [mod:alt,@mouseover,harm][harm][@targettarget] Taunt
 """
 
 # The `.llmc macro` output contract: bare macro lines, no

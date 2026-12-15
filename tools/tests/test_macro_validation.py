@@ -251,15 +251,18 @@ def test_guide_states_the_client_limits():
     assert '#showtooltip [combat,stance:3]Intercept;Charge' in guide
     assert '/use [mod:shift/ctrl]14' in guide
     assert '[@cursor]' in guide
-    # Adjacent bracket groups are valid 3.3.5a syntax and
-    # the guide must say so; a silent guide made the model
-    # invent an invalidity rule. The player-confirmed
-    # semantics: commas AND within a group, groups OR.
-    assert 'MULTIPLE BRACKET GROUPS ON ONE LINE' in guide
+    # Adjacent bracket groups are valid 3.3.5a syntax (OR);
+    # the guide must state the semantics (comma = AND inside
+    # a group, adjacent groups = OR).
+    assert 'ADJACENT bracket groups' in guide
+    assert 'mean OR' in guide
     assert '[noexists][dead][noharm]' in guide
-    assert 'combine with OR' in guide
-    assert 'Never tell a player that adjacent bracket groups' \
-        in guide
+    # Class examples distilled from the era wikis.
+    assert 'CLASS EXAMPLES FROM THE ERA WIKI' in guide
+    # The full 3.3.5a condition table from the decompiled client.
+    for cond in ('bonusbar', 'vehicleui', 'unithasvehicleui',
+                 'cursor', 'mod / modifier', 'button (alias btn)'):
+        assert cond in guide, cond
 
 
 def test_registry_routes_macro_request():
