@@ -3205,6 +3205,38 @@ void SendBotTextEmote(Player* bot, uint32 textEmoteId,
     SendUnitTextEmote(bot, textEmoteId, targetName);
 }
 
+void SendCompanionAddonPacket(
+    Player* player, std::string const& body)
+{
+    if (!player || !player->GetSession())
+        return;
+
+    std::string wire;
+    wire.reserve(body.size() + 5);
+    wire += "LLMC\t";
+    for (char ch : body)
+    {
+        if (ch == '\r' || ch == '\n' || ch == '\t')
+            wire += ' ';
+        else
+            wire += ch;
+    }
+
+    if (sLLMChatterConfig
+        && sLLMChatterConfig->IsDebugLog())
+    {
+        LOG_INFO(
+            "module",
+            "LLMChatter: Macro Companion TX [{}]", wire);
+    }
+
+    WorldPacket data;
+    ChatHandler::BuildChatPacket(
+        data, CHAT_MSG_WHISPER, LANG_ADDON,
+        player, nullptr, wire);
+    player->SendDirectMessage(&data);
+}
+
 void SendPartyMessageInstant(
     Player* bot, Group* group,
     const std::string& message,

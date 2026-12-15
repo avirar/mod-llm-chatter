@@ -292,6 +292,22 @@ public:
     // ambient, world events, and player-message replies)
     bool _generalChannelEnable;
 
+    // Macro assistance (`.llmc macro`): a player-requested
+    // 3.3.5a macro comes back to the asking player as
+    // system messages, one macro line per message; no bot
+    // speaks them. _macroCooldownSeconds is the per-player
+    // window between accepted requests.
+    bool _macroEnable;
+    uint32 _macroCooldownSeconds;
+
+    // Macro Companion (`.llmc companion`): the conversation
+    // pane and macro canvas addon. Answers ride hidden LLMC
+    // addon packets to the asking player's session instead
+    // of chat. _companionCooldownSeconds is the per-player
+    // window between accepted turns.
+    bool _companionEnable;
+    uint32 _companionCooldownSeconds;
+
     // Alt bots (bots a real player logged in) as General and
     // Guild speakers alongside random bots (issue #98)
     bool _altBotsEnable;

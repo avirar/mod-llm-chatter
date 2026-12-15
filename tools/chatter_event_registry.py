@@ -1486,6 +1486,42 @@ EVENT_REGISTRY: Dict[str, EventSpec] = {
             'player_guid': (int, True),
         },
     ),
+
+    # -- Macro assistance (command-triggered) -------
+
+    'player_macro_request': EventSpec(
+        handler_module='chatter_macro',
+        handler_func='process_macro_request_event',
+        producer='LLMChatterCommand.cpp',
+        priority='normal',
+        description=(
+            'Player asks for a 3.3.5a macro;'
+            ' answered with system messages, one'
+            ' macro line per message'
+        ),
+        payload_fields={
+            'player_guid': (int, True),
+            'request': (str, True),
+        },
+    ),
+    'player_companion_chat': EventSpec(
+        handler_module='chatter_companion',
+        handler_func='process_companion_chat_event',
+        producer='LLMChatterCommand.cpp',
+        priority='normal',
+        description=(
+            'Player asks the Macro Companion a question or'
+            ' requests canvas edits; answered with hidden'
+            ' LLMC addon packets, prose first, then the'
+            ' applied line edits, then a reconciling'
+            ' full-macro burst'
+        ),
+        payload_fields={
+            'player_guid': (int, True),
+            'request': (str, True),
+            'canvas': (str, False),
+        },
+    ),
 }
 
 

@@ -5444,3 +5444,59 @@ LLMChatter.Rumors.RepeatCooldownMinutes = 180
 #       Default: 50
 #
 LLMChatter.Rumors.AddressedChance = 50
+
+###############################################################################
+# MACRO ASSISTANCE
+###############################################################################
+
+#
+#   LLMChatter.Macro.Enable [BOTH]
+#       Master switch for `.llmc macro` assistance: the player types
+#       what the macro should do and the answer arrives as system
+#       messages, one macro line per message. Acknowledgements are
+#       visible system text, so the command works without the addon.
+#       With it off the command says so, and macro rows queued before
+#       the switch was flipped are consumed at delivery instead of
+#       sent. Requires bridge restart to take effect; the worldserver
+#       picks it up with .reload config.
+#       Default: 1
+#
+LLMChatter.Macro.Enable = 1
+
+#
+#   LLMChatter.Macro.CooldownSeconds [SERVER]
+#       Per-player seconds between accepted `.llmc macro` requests. A
+#       request inside the window is refused with a visible system
+#       line and queues nothing; 0 disables the window.
+#       Requires the worldserver to pick it up with .reload config.
+#       Default: 30
+#
+LLMChatter.Macro.CooldownSeconds = 30
+
+###############################################################################
+# MACRO COMPANION
+###############################################################################
+
+#
+#   LLMChatter.Companion.Enable [BOTH]
+#       Master switch for the Macro Companion addon channel
+#       (`.llmc companion`): conversation turns and canvas edits are
+#       answered with hidden LLMC addon packets to the asking player's
+#       session, never in chat. With it off the command reports the
+#       refusal through the addon protocol, and companion rows queued
+#       before the switch was flipped are consumed at delivery instead
+#       of sent. Requires bridge restart to take effect; the worldserver
+#       picks it up with .reload config.
+#       Default: 1
+#
+LLMChatter.Companion.Enable = 1
+
+#
+#   LLMChatter.Companion.CooldownSeconds [SERVER]
+#       Per-player seconds between accepted `.llmc companion ask`
+#       turns. A turn inside the window is refused with an addon
+#       protocol error line and queues nothing; 0 disables the window.
+#       Requires the worldserver to pick it up with .reload config.
+#       Default: 10
+#
+LLMChatter.Companion.CooldownSeconds = 10

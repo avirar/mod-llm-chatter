@@ -503,7 +503,7 @@ void DeliverPendingMessagesImpl()
             "ON m.event_id = e.id "
             "WHERE m.delivered = 0 "
             "AND m.deliver_at <= NOW() "
-            "AND (m.channel NOT IN ('say', 'msay') "
+            "AND (m.channel NOT IN ('say', 'msay', 'system', 'companion') "
             "OR m.sequence = 0 "
             "OR NOT EXISTS ("
             "SELECT 1 FROM llm_chatter_messages p "
@@ -537,7 +537,7 @@ void DeliverPendingMessagesImpl()
             "ON m.event_id = e.id "
             "WHERE m.delivered = 0 "
             "AND m.deliver_at <= NOW() "
-            "AND (m.channel NOT IN ('say', 'msay') "
+            "AND (m.channel NOT IN ('say', 'msay', 'system', 'companion') "
             "OR m.sequence = 0 "
             "OR NOT EXISTS ("
             "SELECT 1 FROM llm_chatter_messages p "
@@ -695,6 +695,30 @@ void DeliverPendingMessagesImpl()
         FinalizeDroppedMessage(
             messageId, eventId, sequence,
             eventType, "group_chatter_disabled");
+        return;
+    }
+
+    // Macro assistance master toggle. Consume rows already
+    // queued when `.reload config` switches the feature
+    // off, so a disabled server never sends a macro.
+    if (ownerSubsystem == "macro"
+        && !sLLMChatterConfig->_macroEnable)
+    {
+        FinalizeDroppedMessage(
+            messageId, eventId, sequence,
+            eventType, "macro_disabled");
+        return;
+    }
+
+    // Macro Companion master toggle. Consume rows already
+    // queued when the feature is switched off, so a
+    // disabled server never sends companion packets.
+    if (ownerSubsystem == "companion"
+        && !sLLMChatterConfig->_companionEnable)
+    {
+        FinalizeDroppedMessage(
+            messageId, eventId, sequence,
+            eventType, "companion_disabled");
         return;
     }
 
@@ -904,8 +928,13 @@ void DeliverPendingMessagesImpl()
     // out. A row that goes back on the queue must not play
     // it a second time on the next attempt.
     bool actionEmitted = false;
+    // msay/myell rows speak through an NPC speaker, and
+    // system rows (macro assistance) and companion rows
+    // (hidden LLMC packets) speak through no one: none
+    // needs the bot to be in world.
     bool botUnavailable =
-        (channel == "msay" || channel == "myell")
+        (channel == "msay" || channel == "myell"
+            || channel == "system" || channel == "companion")
             ? false
             : !bot || !bot->IsInWorld();
     std::string dropReason = botUnavailable
@@ -1829,6 +1858,86 @@ void DeliverPendingMessagesImpl()
             speaker->Yell(
                 ConvertAllLinks(message),
                 LANG_UNIVERSAL);
+            sent = true;
+        }
+    }
+    else if (channel == "system")
+    {
+        // Macro assistance: plain system text to the
+        // requesting player, one row per line. No bot
+        // speaks these; the row carries the addressee
+        // only. The sequence gate in the poll above
+        // keeps the lines in order under retries, and
+        // the bridge's staggered deliver_at values pace
+        // them.
+        uint32 const systemTo =
+            addresseePlayerGuid
+            ? addresseePlayerGuid
+            : playerGuid;
+        Player* recipient = systemTo
+            ? ObjectAccessor::FindPlayer(
+                ObjectGuid::Create
+                    <HighGuid::Player>(systemTo))
+            : nullptr;
+        if (!recipient)
+        {
+            botUnavailable = true;
+            dropReason = "system_addressee_gone";
+        }
+        else if (!recipient->IsInWorld()
+            || !recipient->GetSession())
+        {
+            // Mid-loading or session in transition: sent
+            // stays false and the generic retry re-arms
+            // the row; the bridge's stale sweep ends a
+            // player who never returns.
+        }
+        else
+        {
+            WorldPacket data;
+            ChatHandler::BuildChatPacket(
+                data,
+                CHAT_MSG_SYSTEM,
+                LANG_UNIVERSAL,
+                nullptr, nullptr,
+                ConvertAllLinks(message));
+            recipient->GetSession()->SendPacket(&data);
+            sent = true;
+        }
+    }
+
+    else if (channel == "companion")
+    {
+        // Macro Companion: hidden LLMC addon packets to
+        // the asking player's session. The companion UI
+        // renders the opcodes; chat never sees them. Same
+        // addressee resolution, sequence gate and retry
+        // behaviour as the system rows above.
+        uint32 const companionTo =
+            addresseePlayerGuid
+            ? addresseePlayerGuid
+            : playerGuid;
+        Player* recipient = companionTo
+            ? ObjectAccessor::FindPlayer(
+                ObjectGuid::Create
+                    <HighGuid::Player>(companionTo))
+            : nullptr;
+        if (!recipient)
+        {
+            botUnavailable = true;
+            dropReason = "companion_addressee_gone";
+        }
+        else if (!recipient->IsInWorld()
+            || !recipient->GetSession())
+        {
+            // Mid-loading or session in transition: sent
+            // stays false and the generic retry re-arms
+            // the row; the bridge's stale sweep ends a
+            // player who never returns.
+        }
+        else
+        {
+            SendCompanionAddonPacket(recipient, message);
             sent = true;
         }
     }

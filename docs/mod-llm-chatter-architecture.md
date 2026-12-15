@@ -1348,7 +1348,7 @@ Line counts are approximate non-blank lines.
 | `src/LLMChatterReplyHold.h` | 50 | `AddLLMChatterReplyHoldScripts()` and the reply-hold entry points used by delivery and proximity |
 | `src/LLMChatterOnlineState.cpp/.h` | ~60 | `OnPlayerCanMarkAccountOffline`: on logout only the character that left is marked offline in `characters.online`, instead of every character of its account. Playerbots share accounts (an alt bot uses its owner's, random bots share theirs), and the bridge reads that column (`any_real_players_online()`, bot and zone queries) |
 | `src/LLMChatterShared.h` | ~175 | Shared declarations still used across domains; `class Unit` forward-declared for `SendUnitTextEmote()`; currently also declares world/player registration |
-| `src/LLMChatterDelivery.cpp` | ~1600 | Outbound DB polling and channel dispatch, including instance-aware local revalidation for `say`/`msay`, screenshot snapshot/scan-radius checks, the BG final-send guard, and safe boss `myell` delivery |
+| `src/LLMChatterDelivery.cpp` | ~2030 | Outbound DB polling and channel dispatch, including instance-aware local revalidation for `say`/`msay`, screenshot snapshot/scan-radius checks, the BG final-send guard, safe boss `myell` delivery, and `system` lines (macro assistance) plus hidden `LLMC` Macro Companion packets to the requesting player |
 | `src/LLMChatterDelivery.h` | 4 | Narrow delivery extraction declaration used by `LLMChatterWorld.cpp` |
 | `src/LLMChatterAmbient.cpp` | ~1030 | Ambient world/event ownership: day/night transitions, holiday start/stop routing, weather state tracking (per zone, and per real player from the `SMSG_WEATHER` packets their client is sent, `LLMChatterWeatherPacketScript`), weather reactions, zone-level ambient chatter selection, ambient request queue writes |
 | `src/LLMChatterAmbient.h` | 24 | Narrow ambient declarations consumed by `LLMChatterWorld.cpp` |
@@ -1398,7 +1398,7 @@ Line counts are approximate non-blank lines.
 | `src/LLMChatterABActor.h` | ~185 | Banner-click actor attribution: the `thread_local` cast ring and `ResolveActor()` |
 | `src/LLMChatterABPending.h` | ~125 | Value-only bounded pending policy for AB node changes |
 | `src/LLMChatterABScore.h` | ~130 | Value-only AB threshold, score-pending and status-clock policy |
-| `src/LLMChatterCommand.cpp` | ~1470 | Player command bridge for the Chatter Companion addon. `.llmc` subcommands `roster`, `get`, `set`, `setbackstory`, `regenbackstory`, `forget`, plus the chunked upload `put` / `commit` / `cancel` (per-player staging, 200-character chunks, up to 64 per field). Percent-encoding protocol and UTF-8 character limits (64 per trait, 1,000 per backstory). Every profile edit is validated as a whole and written as one `CharacterDatabaseTransaction` (identity, session traits, cache invalidation, optional backstory, and the tone/backstory regeneration events via `AppendChatterEvent()`); the session-owned commit callback only sends the addon's reply. The addon saves traits and, from 1.2.0, the backstory (`setbackstory` / `bs` chunks), as separate edits. See [`chatter-addon-reference.md`](chatter-addon-reference.md) |
+| `src/LLMChatterCommand.cpp` | ~2020 | Player command bridge for the Chatter Companion addon. `.llmc` subcommands `roster`, `get`, `set`, `setbackstory`, `regenbackstory`, `macro`, `companion`, `forget`, plus the chunked upload `put` / `commit` / `cancel` (per-player staging, 200-character chunks, up to 64 per field). Percent-encoding protocol and UTF-8 character limits (64 per trait, 1,000 per backstory, 200 per macro request). `macro` is a plain player utility outside the addon protocol: its acknowledgements are visible system lines, and it queues `player_macro_request` behind the `LLMChatter.Macro.Enable` switch and a per-player `LLMChatter.Macro.CooldownSeconds` window. Every profile edit is validated as a whole and written as one `CharacterDatabaseTransaction` (identity, session traits, cache invalidation, optional backstory, and the tone/backstory regeneration events via `AppendChatterEvent()`); the session-owned commit callback only sends the addon's reply. The addon saves traits and, from 1.2.0, the backstory (`setbackstory` / `bs` chunks), as separate edits. `companion` is the Macro Companion addon protocol: `hello` flags the session and answers a hidden `HELLO` packet, `canvasput` stages the player's canvas like the profile chunks, and `ask` consumes the staged canvas into a `player_companion_chat` event behind the `LLMChatter.Companion.Enable` switch and a per-player `LLMChatter.Companion.CooldownSeconds` window; its answers ride hidden `LLMC` packets, never chat. See [`chatter-addon-reference.md`](chatter-addon-reference.md) |
 | `src/LLMChatterConfig.h/.cpp` | ~2180 | Config loading, reload-safe creature-entry sets, and config struct |
 | `src/llm_chatter_loader.cpp` | 9 | Module entry point, calls `AddLLMChatterScripts()` |
 
@@ -1549,6 +1549,8 @@ This asymmetry is known and acceptable in the shipped source state.
 |---|---|
 | `tools/chatter_emote_reaction.py` | Directed verbal reaction handler (`bot_group_emote_reaction` event) — bot responds verbally when player emotes at them |
 | `tools/chatter_emote_observer.py` | Observer comment handler (`bot_group_emote_observer` event) — random group bot remarks when player emotes at a creature, a stranger, nobody, or another party bot (`party_bot`, optionally a two-line exchange with that bot). Both emote handlers note their delivered line in the party conversation thread |
+| `tools/chatter_macro.py` | Macro assistance handler (`player_macro_request` event) — generates a 3.3.5a macro from the player's request against the compact syntax guide, validates every line (the client's 255-character whole-macro cap, command whitelist, condition grammar, retail-only and modifier-reset syntax), repairs failed output, and delivers the result to the asking player as consecutive system messages, one macro line per message (no bot speaks them) |
+| `tools/chatter_companion.py` | Macro Companion handler (`player_companion_chat` event) — answers one conversation turn against the macro syntax guide plus the editing protocol: applies the model's line edits to the player's canvas exactly as the client applies its opcodes, validates the result with the shared macro grammar, repairs failures, and delivers prose, edit opcodes, and the reconciling full-macro burst as hidden `LLMC` addon packets (no bot speaks them). It keeps a bounded per-player memory (the canvas as the last turn left it plus the six recent turns, half an hour of silence resets) so a follow-up without a hand-edited canvas upload still sees both |
 
 When the player emotes at a party bot, `HandleGroupPlayerTextEmoteImpl()`
 also (out of combat) calls `HandleEmoteObserver()` with the other nearby party
@@ -1656,8 +1658,13 @@ system.
 - outbound message polling from `llm_chatter_messages`
 - facing selection before speech delivery
 - final chat-channel dispatch for party, raid, BG, yell, General,
-  say (bot `CHAT_MSG_SAY`), and msay (NPC `CHAT_MSG_MONSTER_SAY`
-  with speech bubbles)
+  say (bot `CHAT_MSG_SAY`), msay (NPC `CHAT_MSG_MONSTER_SAY`
+  with speech bubbles), system (macro assistance: one row
+  per system message to the requesting player, ordered by the
+  sequence gate like say/msay; no bot speaks these), and
+  companion (Macro Companion: one hidden `LLMC` addon packet per
+  row to the requesting player, same sequence gate and retry
+  behaviour; no bot speaks these)
 - spawn-GUID creature lookup for NPC delivery via
   `FindCreatureBySpawnId()`
 - NPC orientation reset after speech via `BasicEvent`
@@ -2366,6 +2373,8 @@ registry and `llm_chatter_bridge.py` uses the resulting map at runtime.
 - `bot_group_*` events route to group handlers
 - `bot_group_emote_reaction` routes to `chatter_emote_reaction.py`
 - `bot_group_emote_observer` routes to `chatter_emote_observer.py`
+- `player_macro_request` routes to `chatter_macro.py`
+- `player_companion_chat` routes to `chatter_companion.py`
 - `bot_group_screenshot_observation` routes to
   `chatter_screenshot_handler.py`
 - `bot_group_general_reaction` routes to
@@ -2446,6 +2455,8 @@ source:
 | Shared compatibility helpers | `tools/chatter_shared.py` |
 | Python event-to-handler ownership map | `tools/chatter_event_registry.py` |
 | Emote reaction verbal responses | `tools/chatter_emote_reaction.py` |
+| Macro assistance (`.llmc macro`) validation, repair, system-message delivery | `tools/chatter_macro.py` |
+| Macro Companion (`.llmc companion`) conversation, canvas edits, reconciling burst | `tools/chatter_companion.py` |
 | Emote observer comments | `tools/chatter_emote_observer.py` |
 | Proximity chatter Python handlers/prompts | `tools/chatter_proximity.py` |
 | Proximity chatter C++ scan/scene logic | `src/LLMChatterProximity.cpp`, `src/LLMChatterProximity.h` |

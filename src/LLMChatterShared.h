@@ -126,6 +126,20 @@ void SendBotTextEmote(Player* bot, uint32 textEmoteId);
 void SendBotTextEmote(Player* bot, uint32 textEmoteId,
                       const std::string& targetName);
 
+// Macro Companion hidden-addon wire: "LLMC\t<OP>~<payload>",
+// the module's MBOT convention. Version 2 carries the
+// line-editing opcodes (EDIT / INSERT / DELETE) the
+// companion client applies to its macro canvas.
+constexpr uint32 kLLMChatterCompanionProtocol = 2;
+
+// Sends one hidden Macro Companion packet. `body` is the
+// "<OP>~<payload>" text after the wire prefix; it travels
+// as LANG_ADDON chat traffic the companion UI renders, so
+// chat frames never see it. CR/LF/TAB would break the
+// single-line convention and are replaced with spaces.
+void SendCompanionAddonPacket(
+    Player* player, std::string const& body);
+
 std::string GetTextEmoteName(uint32 emoteId);
 void SendPartyMessageInstant(
     Player* bot, Group* group,

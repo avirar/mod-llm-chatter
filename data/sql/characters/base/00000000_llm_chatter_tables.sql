@@ -97,7 +97,9 @@ CREATE TABLE IF NOT EXISTS `llm_chatter_events` (
         'guild_rank_change',
         'guild_motd_comment',
         'bot_group_loot_roll',
-        'bot_group_discovery'
+        'bot_group_discovery',
+        'player_macro_request',
+        'player_companion_chat'
     ) NOT NULL,
     `event_scope` ENUM('global', 'zone', 'player') NOT NULL DEFAULT 'zone',
     `zone_id` INT UNSIGNED DEFAULT NULL,
@@ -188,7 +190,9 @@ CREATE TABLE IF NOT EXISTS `llm_chatter_messages` (
     -- 'group' (party/raid group chatter — the default),
     -- 'raid' (PvE raid boss chatter), 'bg' (battleground),
     -- 'general' (General channel), 'proximity' (open-world
-    -- say/msay). Defaults to 'group' because party/raid is the
+    -- say/msay), 'macro' (macro assistance) and 'companion'
+    -- (Macro Companion packets). Defaults to 'group' because
+    -- party/raid is the
     -- dominant producer; non-group party producers set it
     -- explicitly. See insert_chat_message() in chatter_db.py.
     `owner_subsystem` VARCHAR(16) NOT NULL DEFAULT 'group',

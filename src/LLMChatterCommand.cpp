@@ -54,6 +54,17 @@ static_assert(
     "chunk capacity cannot carry a maximum-length backstory");
 constexpr time_t kPendingEditTtlSeconds = 60;
 
+// The 3.3.5 client truncates outgoing chat at 255
+// characters and ".llmc macro " eats about 14 of those,
+// so 200 leaves comfortable headroom for the request.
+constexpr size_t kMaxMacroRequestChars = 200;
+
+// The client's macro edit box caps a whole macro at 255
+// characters (Blizzard_MacroUI EditBox letters="255").
+// The companion canvas holds exactly one macro, so its
+// upload is clamped to the same limit.
+constexpr size_t kMaxMacroChars = 255;
+
 struct BotProfile
 {
     uint32 guid = 0;
@@ -1143,6 +1154,91 @@ bool HandleRegenBackstoryCommand(
         + PercentEncode(profile.name));
     return true;
 }
+
+bool HandleMacroCommand(
+    ChatHandler* handler, std::string const& args)
+{
+    Player* player = handler->GetSession()->GetPlayer();
+    if (!player)
+        return true;
+
+    // This command is a plain player utility, so every
+    // acknowledgement is visible system text instead of
+    // an addon line: a player without the Chatter
+    // Companion still learns that the request landed.
+    std::string const request = Trim(args);
+    if (request.empty())
+    {
+        handler->SendSysMessage(
+            "Usage: .llmc macro "
+            "<what the macro should do>");
+        return true;
+    }
+
+    if (Utf8CharCount(request)
+        > kMaxMacroRequestChars)
+    {
+        handler->SendSysMessage(
+            "The macro request is too long; keep it "
+            "under 200 characters.");
+        return true;
+    }
+
+    // Nothing would generate the macro, so the player is
+    // told now instead of after waiting on a job the
+    // bridge would drop.
+    if (!sLLMChatterConfig
+        || !sLLMChatterConfig->_macroEnable)
+    {
+        handler->SendSysMessage(
+            "Macro assistance is switched off on this "
+            "server.");
+        return true;
+    }
+
+    // One request per player per window: the generation
+    // call is not free, and a second request for the same
+    // player would only race the first one's lines.
+    uint32 const playerGuid =
+        player->GetGUID().GetCounter();
+    std::string cooldownKey =
+        "macro:" + std::to_string(playerGuid);
+    if (IsPersistedEventOnCooldown(
+            cooldownKey,
+            sLLMChatterConfig->_macroCooldownSeconds))
+    {
+        handler->SendSysMessage(
+            "That macro request is still being worked "
+            "on; try again shortly.");
+        return true;
+    }
+
+    std::string extraData =
+        "{\"player_guid\": "
+        + std::to_string(playerGuid)
+        + ", \"request\": \""
+        + ChatterJsonEscape(request)
+        + "\"}";
+
+    QueueChatterEvent(
+        "player_macro_request",
+        "player",
+        0, 0,
+        5,
+        cooldownKey,
+        playerGuid, "",
+        0, "",
+        0,
+        EscapeString(extraData),
+        0,
+        120,
+        true);
+
+    handler->SendSysMessage(
+        "Macro request queued; the result arrives as "
+        "system messages.");
+    return true;
+}
 bool HandleForgetCommand(
     ChatHandler* handler, std::string const& args)
 {
@@ -1565,6 +1661,294 @@ bool HandleCancelCommand(
 
     return true;
 }
+
+// --- Macro Companion sessions --------------------------
+// A player using the Macro Companion addon talks through
+// `.llmc companion`: the answers ride hidden LLMC packets
+// instead of chat, so the session lives in memory and a
+// logout ends it. Canvas uploads stage per player exactly
+// like the profile chunks above and `ask` consumes them.
+
+struct CompanionSession
+{
+    std::vector<std::string> chunks;
+    uint32 total = 0;
+    time_t lastActivity = 0;
+};
+
+// `.llmc` runs on the world thread (CMSG_MESSAGECHAT is
+// PROCESS_THREADUNSAFE), so the mutex is defensive.
+std::mutex g_companionMutex;
+std::unordered_map<uint32, CompanionSession>
+    g_companionSessions;
+
+// Caller must hold g_companionMutex.
+void PruneCompanionSessions(time_t now)
+{
+    for (auto it = g_companionSessions.begin();
+         it != g_companionSessions.end();)
+    {
+        if (now - it->second.lastActivity
+            > kPendingEditTtlSeconds)
+            it = g_companionSessions.erase(it);
+        else
+            ++it;
+    }
+}
+
+void ResetCompanionSession(CompanionSession& session)
+{
+    session.chunks.clear();
+    session.total = 0;
+}
+
+bool HandleCompanionCommand(
+    ChatHandler* handler, std::string const& args)
+{
+    Player* player = handler->GetSession()->GetPlayer();
+    if (!player)
+        return true;
+
+    // Addon-protocol command: refusals travel the same
+    // CHATTER_ADDON error lines the rest of the protocol
+    // uses; the companion UI renders them in its pane.
+    if (!sLLMChatterConfig
+        || !sLLMChatterConfig->_companionEnable)
+    {
+        SendAddonLine(
+            handler,
+            "ERROR disabled "
+            + PercentEncode(
+                "Macro Companion is switched off on this "
+                "server."));
+        return true;
+    }
+
+    std::istringstream iss(args);
+    std::string sub;
+    iss >> sub;
+
+    if (sub == "hello")
+    {
+        uint32 const playerGuid =
+            player->GetGUID().GetCounter();
+        time_t const now = time(nullptr);
+        {
+            std::lock_guard<std::mutex> guard(
+                g_companionMutex);
+            PruneCompanionSessions(now);
+            CompanionSession& session =
+                g_companionSessions[playerGuid];
+            ResetCompanionSession(session);
+            session.lastActivity = now;
+        }
+
+        SendCompanionAddonPacket(
+            player,
+            "HELLO~"
+            + std::to_string(
+                kLLMChatterCompanionProtocol));
+        return true;
+    }
+
+    if (sub == "canvasput")
+    {
+        std::string seqToken;
+        std::string totalToken;
+        std::string chunk;
+        std::string trailing;
+
+        if (!(iss >> seqToken >> totalToken >> chunk)
+            || (iss >> trailing))
+        {
+            SendAddonLine(
+                handler,
+                "ERROR chunk "
+                + PercentEncode(
+                    "Usage: .llmc companion canvasput "
+                    "<seq> <total> <chunk>"));
+            return true;
+        }
+
+        uint32 seq = 0;
+        uint32 total = 0;
+        if (!ParseChunkIndex(seqToken, seq)
+            || !ParseChunkIndex(totalToken, total)
+            || seq > total)
+        {
+            SendAddonLine(
+                handler,
+                "ERROR chunk "
+                + PercentEncode("Malformed chunk header"));
+            return true;
+        }
+
+        if (chunk.size() > kMaxChunkLength)
+        {
+            SendAddonLine(
+                handler,
+                "ERROR chunk "
+                + PercentEncode("Chunk is too long"));
+            return true;
+        }
+
+        uint32 const playerGuid =
+            player->GetGUID().GetCounter();
+        time_t const now = time(nullptr);
+        std::lock_guard<std::mutex> guard(
+            g_companionMutex);
+        PruneCompanionSessions(now);
+        CompanionSession& session =
+            g_companionSessions[playerGuid];
+
+        // Seq 1 starts a new upload; anything staged
+        // before is abandoned. A different total
+        // mid-stream means the previous upload was
+        // dropped and restarted elsewhere.
+        if (seq == 1
+            || (session.total != 0
+                && session.total != total))
+        {
+            ResetCompanionSession(session);
+        }
+        session.total = total;
+        if (session.chunks.size() < total)
+            session.chunks.resize(total);
+        session.chunks[seq - 1] = chunk;
+        session.lastActivity = now;
+        return true;
+    }
+
+    if (sub == "ask")
+    {
+        std::string rest;
+        std::getline(iss, rest);
+        rest = Trim(rest);
+        if (rest.empty())
+        {
+            SendAddonLine(
+                handler,
+                "ERROR usage "
+                + PercentEncode(
+                    "Usage: .llmc companion ask "
+                    "<what you want>"));
+            return true;
+        }
+
+        if (Utf8CharCount(rest) > kMaxMacroRequestChars)
+        {
+            SendAddonLine(
+                handler,
+                "ERROR usage "
+                + PercentEncode(
+                    "The request is too long; keep it "
+                    "under 200 characters."));
+            return true;
+        }
+
+        // One turn per player per window: a second turn
+        // would only race the first one's packets.
+        uint32 const playerGuid =
+            player->GetGUID().GetCounter();
+        std::string cooldownKey =
+            "companion:" + std::to_string(playerGuid);
+        if (IsPersistedEventOnCooldown(
+                cooldownKey,
+                sLLMChatterConfig->_companionCooldownSeconds))
+        {
+            SendAddonLine(
+                handler,
+                "ERROR usage "
+                + PercentEncode(
+                    "That companion turn is still being "
+                    "worked on; try again shortly."));
+            return true;
+        }
+
+        // Consume the staged canvas, if any. An incomplete
+        // upload is refused rather than answered against
+        // a half canvas.
+        std::string canvas;
+        bool canvasIncomplete = false;
+        {
+            std::lock_guard<std::mutex> guard(
+                g_companionMutex);
+            auto it = g_companionSessions.find(playerGuid);
+            if (it != g_companionSessions.end()
+                && it->second.total > 0)
+            {
+                CompanionSession const& session =
+                    it->second;
+                for (std::string const& chunk
+                     : session.chunks)
+                {
+                    if (chunk.empty())
+                    {
+                        canvasIncomplete = true;
+                        break;
+                    }
+                }
+                if (!canvasIncomplete)
+                {
+                    std::string joined;
+                    for (std::string const& chunk
+                         : session.chunks)
+                        joined += chunk;
+                    // The client's canvas edit box caps
+                    // the whole macro at 255 characters;
+                    // anything longer came from a
+                    // hand-crafted client.
+                    canvas = NormalizeChatTextForDb(
+                        PercentDecode(joined),
+                        kMaxMacroChars);
+                    it->second.chunks.clear();
+                    it->second.total = 0;
+                }
+            }
+        }
+        if (canvasIncomplete)
+        {
+            SendAddonLine(
+                handler,
+                "ERROR chunk "
+                + PercentEncode(
+                    "Canvas upload is incomplete; resend "
+                    "it before asking."));
+            return true;
+        }
+
+        std::string extraData =
+            "{\"player_guid\": "
+            + std::to_string(playerGuid)
+            + ", \"request\": \""
+            + ChatterJsonEscape(rest)
+            + "\", \"canvas\": \""
+            + ChatterJsonEscape(canvas)
+            + "\"}";
+
+        QueueChatterEvent(
+            "player_companion_chat",
+            "player",
+            0, 0,
+            5,
+            cooldownKey,
+            playerGuid, "",
+            0, "",
+            0,
+            EscapeString(extraData),
+            0,
+            120,
+            true);
+        return true;
+    }
+
+    SendAddonLine(
+        handler,
+        "ERROR usage "
+        + PercentEncode(
+            "Usage: .llmc companion <hello|canvasput|ask>"));
+    return true;
+}
 }  // namespace
 
 class LLMChatterCommandScript : public CommandScript
@@ -1634,6 +2018,14 @@ public:
             return HandleRegenBackstoryCommand(
                 handler, rest);
 
+        if (command == "macro")
+            return HandleMacroCommand(
+                handler, rest);
+
+        if (command == "companion")
+            return HandleCompanionCommand(
+                handler, rest);
+
         if (command == "forget")
             return HandleForgetCommand(
                 handler, rest);
@@ -1645,7 +2037,7 @@ public:
                 "Supported commands: roster, "
                 "get, set, put, commit, cancel, "
                 "setbackstory, regenbackstory, "
-                "forget"));
+                "macro, companion, forget"));
         return true;
     }
 };
@@ -1666,10 +2058,18 @@ public:
         if (!player)
             return;
 
-        std::lock_guard<std::mutex> guard(
-            g_pendingEditsMutex);
-        g_pendingEdits.erase(
-            player->GetGUID().GetCounter());
+        {
+            std::lock_guard<std::mutex> guard(
+                g_pendingEditsMutex);
+            g_pendingEdits.erase(
+                player->GetGUID().GetCounter());
+        }
+        {
+            std::lock_guard<std::mutex> guard(
+                g_companionMutex);
+            g_companionSessions.erase(
+                player->GetGUID().GetCounter());
+        }
     }
 };
 

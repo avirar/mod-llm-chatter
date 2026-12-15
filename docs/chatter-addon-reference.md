@@ -61,6 +61,10 @@ up, calls the LLM, writes results to MySQL. The addon polls for results.
 | `.llmc commit <guid>` | same responses as the matching `set` / `setbackstory`, sent only after the edit has been persisted; `ERROR save <text>` if the write failed |
 | `.llmc cancel <guid>` | nothing; drops the staged edit |
 | `.llmc regenbackstory <guid>` | `BACKSTORY_REGEN <guid> <name>` (immediate ack); result arrives later via `get` polling. With `LLMChatter.Backstory.Enable = 0`: `ERROR disabled <text>`, and the stored story is left in place |
+| `.llmc macro <request>` | No addon line: macro assistance is a plain player utility, so every acknowledgement is visible system text (`Macro request queued; the result arrives as system messages.`, refusal lines for usage, length over 200, `LLMChatter.Macro.Enable = 0`, and the per-player `LLMChatter.Macro.CooldownSeconds` window). The generated macro arrives later as system messages, one macro line per message. The addon can ignore this command entirely |
+| `.llmc companion hello` | Nothing in chat: the session is flagged companion-capable and a hidden `HELLO~<version>` LLMC packet answers (see *Macro Companion* below) |
+| `.llmc companion canvasput <seq> <total> <chunk>` | nothing on success; `ERROR chunk <text>` on a protocol fault, exactly like `put` |
+| `.llmc companion ask <request>` | Nothing in chat: queues a `player_companion_chat` turn carrying the request and the staged canvas; the answer rides hidden LLMC packets. Refusals (usage, length over 200, `LLMChatter.Companion.Enable = 0`, the per-player `LLMChatter.Companion.CooldownSeconds` window, an incomplete canvas upload) are `ERROR ...` addon lines |
 | `.llmc forget <guid>` | `FORGOTTEN <guid> <name>` |
 
 With `LLMChatter.Backstory.Enable = 0` a trait change regenerates the tone
@@ -119,6 +123,59 @@ save silently. `put` streams the same payload in pieces instead.
   validates traits and backstory together. Fields that were not staged keep
   their stored values. The staged edit is dropped whether the commit
   succeeded or failed.
+
+### Macro Companion (`.llmc companion`)
+
+The Macro Companion is a client addon with a conversation pane and a
+255-character macro canvas. Its traffic never touches chat:
+
+- **Client → server** rides the same `.llmc` command channel as
+  everything above (`hello`, `canvasput`, `ask`). The canvas upload
+  follows the chunked-upload rules exactly: percent-encoded, 200
+  characters per chunk, staged per player, dropped by a logout or 60
+  seconds of inactivity. `ask` consumes the staged canvas (an
+  incomplete upload is refused, not answered against a half canvas)
+  and queues a `player_companion_chat` event carrying the request and
+  the canvas. The bridge remembers the canvas as the last
+  turn left it, plus the six most recent turns, per player
+  (half an hour of silence resets both), so a follow-up
+  question without a hand edit still sees the canvas and
+  the conversation: the addon's upload-when-dirty rule is
+  safe because any hand edit re-uploads, and a relog
+  re-uploads the saved draft.
+- **Server → client** rides hidden `LANG_ADDON` chat packets — the
+  same transport the MultiBot bridge uses — with the wire format
+  `LLMC\t<OP>~<payload>`. The client delivers them as
+  `CHAT_MSG_ADDON`; the companion UI renders them, chat frames never
+  see them. `SendCompanionAddonPacket()` in `LLMChatterShared.cpp`
+  owns the wire: it replaces CR/LF/TAB with spaces so one packet is
+  always one line.
+
+Opcodes, in the order a turn delivers them:
+
+| Opcode | Payload | Meaning |
+|---|---|---|
+| `HELLO` | protocol version | the handshake answer to `hello` |
+| `ASK_REPLY` | prose text | the assistant's answer, one bounded line |
+| `EDIT` | `<line>~<text>` | replace one canvas line |
+| `INSERT` | `<after>~<text>` | insert one line after `<after>` (0 = top) |
+| `DELETE` | `<line>` | remove one canvas line |
+| `MACRO_NOTE` | prose text | a skipped edit or a validator suspicion |
+| `MACRO_BEGIN` / `MACRO` / `MACRO_DONE` | — / one macro line / — | the reconciling burst: the validated whole macro, one line per packet |
+| `ERROR` | prose text | the turn could not be answered |
+
+The editing model is harness-style: the model sees the canvas as
+numbered lines and replies with one JSON object (`reply`, `edits[]`,
+an optional full `macro` replacement). The bridge applies the edits
+sequentially — each edit sees the result of the ones before it, the
+same way the client applies the opcodes — validates the result with
+the `chatter_macro` grammar and 255-character cap, repairs failures,
+and closes the turn with the burst, which reconciles the player's
+canvas with the validated server state even if the two drifted.
+Delivery reuses the `system`-row machinery: one row per packet,
+staggered `deliver_at`, and the sequence gate keeps the order under
+retries. A pure question (no canvas change) answers with `ASK_REPLY`
+alone and never bursts.
 
 ### Persistence
 

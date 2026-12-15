@@ -47,6 +47,20 @@ High-level behavior:
   addon (1.2.0 and later) or by hand; a story saved after a regeneration
   was queued is kept by that regeneration. See
   [`chatter-addon-reference.md`](chatter-addon-reference.md)
+- macro assistance: `.llmc macro <request>` asks for a working 3.3.5a
+  macro — no bot and no guid needed, and it works without the addon.
+  The bridge generates it against a compact syntax guide, validates
+  every line against the client's grammar and the 255-character
+  whole-macro cap, repairs invalid output, and the result comes back
+  to the asking player as system messages, one macro line per message
+- macro companion: the `.llmc companion` addon channel — a client
+  addon with a conversation pane and a 255-character macro canvas
+  talks to the same LLM through hidden `LLMC` addon packets. The
+  model edits the player's canvas line by line (the client applies
+  the edits as they arrive), the bridge validates the result with
+  the macro grammar, and a reconciling full-macro burst ends every
+  turn that changed the canvas. Traffic never touches chat; see
+  [`chatter-addon-reference.md`](chatter-addon-reference.md)
 - MultiBot-Chatless bridge coexistence: hidden `MBOT` addon traffic is
   ignored by chatter logging and left for `mod-multibot-bridge` by
   default, so chatter does not block the addon's chatless
@@ -609,7 +623,8 @@ The remaining units, with their full ownership in the C++ module map of
 - `LLMChatterAudience.cpp/.h`, `LLMChatterThemedAudience.cpp/.h` - online
   real-player audiences and listener JSON for themed topics
 - `LLMChatterCommand.cpp` - the `.llmc` command bridge for the Chatter
-  Companion addon
+  Companion addon, plus the `macro` subcommand that queues
+  `player_macro_request` events for macro assistance
 - `LLMChatterJsonFields.h` - whitespace-tolerant readers for JSON read back
   from MySQL
 - `LLMChatterConfig.cpp/.h` - config loading
@@ -725,6 +740,25 @@ handler map.
 
 - `tools/chatter_emote_reaction.py`
 - `tools/chatter_emote_observer.py`
+
+### Macro assistance
+
+- `tools/chatter_macro.py` — owns `player_macro_request`:
+  the 3.3.5a syntax guide, the grammar validator (the
+  client's 255-character whole-macro cap, retail-only
+  syntax, modifier resets), the repair loop, and the
+  one-system-message-per-line delivery back to the
+  asking player
+
+### Macro Companion
+
+- `tools/chatter_companion.py` — owns `player_companion_chat`:
+  the conversation turn against the shared syntax guide plus
+  the editing protocol, the sequential line-edit application
+  (same semantics as the client's opcodes), the reconciling
+  burst, the hidden-packet delivery back to the asking
+  player, and the bounded per-player canvas/conversation
+  memory the turns fall back on
 
 ### Proximity chatter
 

@@ -972,6 +972,18 @@ void LLMChatterConfig::LoadConfig()
     _generalChannelEnable = GetChatterOption<bool>(
         "LLMChatter.GeneralChannel.Enable", true);
 
+    // Macro assistance master toggle and per-player request window
+    _macroEnable = GetChatterOption<bool>(
+        "LLMChatter.Macro.Enable", true);
+    _macroCooldownSeconds = GetChatterOption<uint32>(
+        "LLMChatter.Macro.CooldownSeconds", 30);
+
+    // Macro Companion master toggle and per-player turn window
+    _companionEnable = GetChatterOption<bool>(
+        "LLMChatter.Companion.Enable", true);
+    _companionCooldownSeconds = GetChatterOption<uint32>(
+        "LLMChatter.Companion.CooldownSeconds", 10);
+
     // Alt bots as General and Guild speakers (issue #98)
     _altBotsEnable = GetChatterOption<bool>(
         "LLMChatter.AltBots.Enable", true);
