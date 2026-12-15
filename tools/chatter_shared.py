@@ -3190,7 +3190,7 @@ def append_conversation_json_instruction(
             f"{narrator_rule}"
             "ONLY the JSON array, nothing else.\n"
             "CRITICAL: Follow the Length instruction "
-            "in the prompt exactly â€” never exceed the "
+            "in the prompt exactly — never exceed the "
             "stated character limit."
             f"{lang_rule}"
         )

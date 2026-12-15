@@ -266,6 +266,11 @@ def parse_single_response(response: str) -> dict:
         )
         if m:
             msg = m.group(1).strip().strip('"').rstrip(',}')
+            # unquoted message values can leak the following fields
+            msg = re.sub(
+                r'\s*,?\s*"(?:emote|action)"\s*:.*$', '',
+                msg, flags=re.DOTALL,
+            ).strip().rstrip(',')
     return {
         'message': msg,
         'emote': None,

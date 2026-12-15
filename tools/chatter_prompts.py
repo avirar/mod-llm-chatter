@@ -283,7 +283,7 @@ def pick_random_message_category(mode: str = 'normal') -> str:
     return random.choice(pool)
 
 
-# Conversation length labels â€” short descriptions
+# Conversation length labels — short descriptions
 # mapped to rough character counts for the LLM.
 CONV_LENGTHS = [
     "very short (under 40 chars)",
@@ -1288,7 +1288,7 @@ def build_plain_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message — do NOT skip any participant"
         )
     if is_rp:
         guidelines.append(
@@ -1745,7 +1745,7 @@ def build_quest_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message — do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "
@@ -1981,7 +1981,7 @@ def build_event_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message — do NOT skip any participant"
         )
     if is_rp:
         guidelines.append(
@@ -2503,7 +2503,7 @@ def build_spell_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message — do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "
@@ -2875,7 +2875,7 @@ def build_trade_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message — do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "
