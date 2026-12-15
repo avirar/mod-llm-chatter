@@ -37,15 +37,16 @@ MIGRATION_SQL = (
 )
 CONF_DIST = MODULE_DIR / "conf" / "mod_llm_chatter.conf.dist"
 
-# The player's original example, whose castsequence
-# carried a retail-only modifier reset.
+# The player's real Revenge macro (from their WTF): modifier
+# castsequence reset, conditional castsequence chain and
+# adjacent bracket groups - all valid 3.3.5a syntax.
 PLAYER_EXAMPLE = """#showtooltip
 /targetenemy [noexists][dead][noharm]
 /startattack [harm,nodead]
 /castsequence [mod:ctrl]Heroic Strike;reset=shift/3 Revenge,Heroic Strike
 /cast [mod:shift]Cleave"""
 
-# The same request with the modifier reset repaired.
+# Another valid shape for the same macro.
 REPAIRED_EXAMPLE = """#showtooltip
 /targetenemy [noexists][dead][noharm]
 /startattack [harm,nodead]
@@ -62,14 +63,71 @@ def test_validator_accepts_a_valid_macro():
     assert issues == []
 
 
-def test_modifier_reset_is_a_fail_not_a_warn():
-    # The guide rules modifier resets out and the era's
-    # macro docs confirm they are 6.0+ syntax, so the
-    # repair loop must see a FAIL, not a deliverable WARN.
+def test_modifier_reset_and_chain_are_valid():
+    # The player's own Revenge macro has been working since
+    # 2012: modifier castsequence resets (reset=shift/3),
+    # conditional castsequence chains and adjacent bracket
+    # groups are real 3.3.5a syntax (the earlier "6.0+
+    # only" rule was wrong).
     lines, verdict, issues = chatter_macro.validate_macro(
         PLAYER_EXAMPLE)
+    assert verdict == 'PASS', issues
+    assert len(lines) == 5
+    assert issues == []
+
+
+def test_combined_modifier_conditions_pass():
+    for line in (
+            '/use [mod:shift/ctrl]14',
+            '/castsequence [nomod:ctrl/shift]Shield Block;'
+            '[mod:shift] reset=60 Last Stand,Lifeblood',
+            '/cast [modifier:alt/shift]Cleave',
+            '/cast [nomod]Revenge'):
+        lines, verdict, issues = chatter_macro.validate_macro(line)
+        assert verdict == 'PASS', (line, issues)
+
+
+def test_user_verified_advanced_macros_pass():
+    warbringer = """#showtooltip
+/targetenemy [noexists][dead][mod:shift]
+/targetparty [noexists][dead]
+/startattack [harm,nodead]
+/castsequence [nohelp]reset=shift/15 Charge,Intercept,Charge;[help]Intervene"""
+    charge = """#showtooltip [combat,stance:3]Intercept;Charge
+/dismount
+/targetenemy [dead][noharm]
+/startattack
+/cast [nocombat,nostance:1]Battle Stance;[combat,nostance:3]Berserker Stance
+/cast [combat,stance:3]Intercept;[nocombat,stance:1]Charge"""
+    tank = """#showtooltip
+/cast [nostance:2]Defensive Stance
+/castsequence [nomod:ctrl/shift]Shield Block;[mod:shift] reset=60 Last Stand,Lifeblood,Enraged Regeneration;[mod:ctrl]Shield Wall
+/use [mod:shift/ctrl]14"""
+    for macro in (warbringer, charge, tank):
+        lines, verdict, issues = chatter_macro.validate_macro(macro)
+        assert verdict == 'PASS', (macro, issues)
+
+
+def test_user_verified_command_aliases_pass():
+    for line in ('/dismount', '/ra incoming', '/tar Revenge',
+                 '/stand', '/ginvite Bob', '/invite Bob'):
+        lines, verdict, issues = chatter_macro.validate_macro(line)
+        assert verdict == 'PASS', (line, issues)
+
+
+def test_castsequence_comma_check_survives_chains():
+    # A space-separated list of three or more words still
+    # fails; two-word single spells and ; chains pass.
+    _, verdict, issues = chatter_macro.validate_macro(
+        '/castsequence Revenge Heroic Strike')
     assert verdict == 'FAIL', issues
-    assert any('reset=shift' in i for i in issues), issues
+    assert any('comma-separated' in i for i in issues)
+    for line in (
+            '/castsequence Thunder Clap',
+            '/castsequence [mod:shift] reset=15 Shockwave;'
+            'Thunder Clap'):
+        lines, verdict, issues = chatter_macro.validate_macro(line)
+        assert verdict == 'PASS', (line, issues)
 
 
 def test_retail_only_syntax_is_a_fail():
@@ -167,7 +225,12 @@ def test_empty_reply_is_a_fail():
 def test_guide_states_the_client_limits():
     guide = chatter_macro.MACRO_GUIDE
     assert '255 characters' in guide
-    assert '3.3.5a has NO modifier resets' in guide
+    assert 'reset=shift' in guide
+    assert 'mod:shift/ctrl' in guide
+    assert 'Advanced EXAMPLES'.lower() in guide.lower()
+    assert 'reset=shift/15 Charge,Intercept,Charge' in guide
+    assert '#showtooltip [combat,stance:3]Intercept;Charge' in guide
+    assert '/use [mod:shift/ctrl]14' in guide
     assert '[@cursor]' in guide
     # Adjacent bracket groups are valid 3.3.5a syntax and
     # the guide must say so; a silent guide made the model
@@ -239,7 +302,11 @@ def test_conf_dist_documents_macro():
 
 def main() -> int:
     test_validator_accepts_a_valid_macro()
-    test_modifier_reset_is_a_fail_not_a_warn()
+    test_modifier_reset_and_chain_are_valid()
+    test_combined_modifier_conditions_pass()
+    test_user_verified_advanced_macros_pass()
+    test_user_verified_command_aliases_pass()
+    test_castsequence_comma_check_survives_chains()
     test_retail_only_syntax_is_a_fail()
     test_the_255_character_cap_is_enforced()
     test_prose_and_fences_are_stripped()

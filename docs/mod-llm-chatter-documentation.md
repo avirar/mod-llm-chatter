@@ -744,11 +744,12 @@ handler map.
 ### Macro assistance
 
 - `tools/chatter_macro.py` — owns `player_macro_request`:
-  the 3.3.5a syntax guide, the grammar validator (the
-  client's 255-character whole-macro cap, retail-only
-  syntax, modifier resets), the repair loop, and the
-  one-system-message-per-line delivery back to the
-  asking player
+  the 3.3.5a syntax guide (with player-verified advanced
+  examples), the grammar validator (the client's
+  255-character whole-macro cap, retail-only syntax,
+  modifier resets, combined modifiers, adjacent OR bracket
+  groups), the repair loop, and the one-system-message-per-line
+  delivery back to the asking player
 
 ### Macro Companion
 

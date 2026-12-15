@@ -67,7 +67,7 @@ CORE COMMANDS
 
 CONDITIONS IN SQUARE BRACKETS (comma-combine several = ALL must be true: [flyable,nocombat])
 - Put "no" in front of a condition to invert it: nodead, nocombat, nostealth, noswimming, nomounted, noflyable, nopet, noexists
-- mod:shift, mod:ctrl, mod:alt, nomod
+- mod:shift, mod:ctrl, mod:alt, nomod; slash-combine modifiers: mod:shift/ctrl (shift OR ctrl held), nomod:shift/ctrl (neither held)
 - button:1 through button:5 (which mouse button clicked the macro)
 - harm (target is hostile), nohelp; help (target is friendly), noharm
 - dead, nodead, exists, noexists
@@ -94,9 +94,10 @@ MULTIPLE BRACKET GROUPS ON ONE LINE
 - Never tell a player that adjacent bracket groups are invalid syntax; they work in 3.3.5a and are the way to express OR.
 
 CASTSEQUENCE RESETS
-- reset=X where X is: combat, target, or a number of seconds (reset=10)
-- Combine several with "/": reset=combat/10, reset=target/5
-- 3.3.5a has NO modifier resets (reset=shift or reset=ctrl is modern retail only)
+- reset=X where X is: combat, target, shift, ctrl, alt, or a number of seconds (reset=10)
+- Combine several with "/": reset=combat/10, reset=target/5, reset=shift/15
+- Modifier resets are valid 3.3.5a syntax: reset=shift resets the sequence when shift is pressed
+- /castsequence also takes conditional chains like /cast: /castsequence [nohelp]Charge,Intercept;[help]Intervene
 
 PET COMMANDS
 - /petattack, /petpassive, /petdefensive, /petstay, /petfollow
@@ -104,8 +105,32 @@ PET COMMANDS
 - Summoning: /cast [nopet] Call Pet 1
 
 OTHER USABLE COMMANDS
-- Chat: /say, /y, /p, /g, /rw, /whisper PlayerName, text
+- Chat: /say, /y, /p, /ra (raid), /g, /rw, /whisper PlayerName, text
+- /target (alias /tar), /dismount, /stand, /invite, /ginvite
 - /run and /script execute Lua, but prefer plain macro commands.
+
+ADVANCED EXAMPLES (verified working 3.3.5a macros)
+
+Warrior charge / intercept / intervene (Warbringer):
+#showtooltip
+/targetenemy [noexists][dead][mod:shift]
+/targetparty [noexists][dead]
+/startattack [harm,nodead]
+/castsequence [nohelp]reset=shift/15 Charge,Intercept,Charge;[help]Intervene
+
+Stance-dancing Charge / Intercept:
+#showtooltip [combat,stance:3]Intercept;Charge
+/dismount
+/targetenemy [dead][noharm]
+/startattack
+/cast [nocombat,nostance:1]Battle Stance;[combat,nostance:3]Berserker Stance
+/cast [combat,stance:3]Intercept;[nocombat,stance:1]Charge
+
+Tank cooldowns on modifier keys:
+#showtooltip
+/cast [nostance:2]Defensive Stance
+/castsequence [nomod:ctrl/shift]Shield Block;[mod:shift] reset=60 Last Stand,Lifeblood,Enraged Regeneration;[mod:ctrl]Shield Wall
+/use [mod:shift/ctrl]14
 """
 
 # The `.llmc macro` output contract: bare macro lines, no
@@ -132,6 +157,8 @@ MACRO_CMDS = {
     'g', 'guild', 'guildc', 'rw', 'whisper', 'w', 't', 'tell',
     'reply', 'r', 'run', 'script', 'click', 'in', 'join',
     'emote', 'e', 'me',
+    'ra', 'raid', 'tar', 'dismount', 'stand',
+    'invite', 'ginvite',
 }
 WARN_CMDS = {
     'console', 'reload', 'camp', 'logout', 'gm', 'toggle',
@@ -154,13 +181,17 @@ _CONTRADICTORY_PAIRS = {
     frozenset({'flyable', 'noflyable'}),
 }
 
+# Slash-combined modifiers: mod:shift/ctrl matches shift OR ctrl
+# held; nomod:shift/ctrl matches when neither is held (3.3.5a
+# syntax used by the realm's working macros).
+_MOD_COMBO = r'(?:shift|ctrl|alt)(?:/(?:shift|ctrl|alt))*'
 COND_RE = re.compile(
-    r'^(?:nomod|(?:no)?(?:'
+    r'^(?:nomod(?:' + _MOD_COMBO + r')?|(?:no)?(?:'
     r'actionbar:\d+|bar:\d+|button:\d+|btn:\d+|leftbutton|rightbutton|'
     r'middlebutton|button[45]|'
     r'channeling(?::\S+)?|combat|dead|equipped:.+|worn:.+|exists|flyable|'
     r'flying|group(?::party|:raid)?|harm|nohelp|help|noharm|indoors|'
-    r'mod:(?:shift|ctrl|alt)|modifier:(?:shift|ctrl|alt)|mounted|outdoors|'
+    r'mod:' + _MOD_COMBO + r'|modifier:' + _MOD_COMBO + r'|mounted|outdoors|'
     r'party|pet(?::[a-z]+)?|raid|stance(?::\d+|\S+)?|form(?::\S+)?|'
     r'spec:[12]|talent:\d+/\d+|stealth|swimming|target=[a-z0-9#]+|'
     r'unithasvehicleui|vehicleui'
@@ -182,7 +213,7 @@ RETAIL_PATTERNS = [
 # guide rules out and the era's macro docs confirm.
 _FAIL_KEYWORDS = (
     'invalid', 'unknown', 'missing', 'retail', 'nonexistent',
-    '4.2+', '6.0+', 'was removed', 'nonsense', '>255', '> 255',
+    '4.2+', 'was removed', 'nonsense', '>255', '> 255',
     'hallucinated', 'comma-separated', 'duplicate',
     'contradictory',
 )
@@ -253,11 +284,20 @@ def validate_macro(text):
         elif cmd not in MACRO_CMDS:
             issues.append(f'invalid/unknown command: /{cmd}')
         if cmd == 'castsequence':
-            body = re.sub(r'reset=\S+', '', rest).strip()
-            if ' ' in body and ',' not in body:
-                issues.append(
-                    'castsequence spell list must be '
-                    'comma-separated')
+            # Every ; segment is its own conditional chain with
+            # its own spell list. Only a space-separated list of
+            # three or more words signals a missing comma: two
+            # words can be a single spell name ("Heroic Strike").
+            for segment in rest.split(';'):
+                cleaned = re.sub(r'\[[^\]]*\]', ' ', segment)
+                cleaned = re.sub(
+                    r'reset=\S+', ' ', cleaned).strip()
+                if (',' not in cleaned
+                        and len(cleaned.split()) >= 3):
+                    issues.append(
+                        'castsequence spell list must be '
+                        'comma-separated')
+                    break
         for slot in re.findall(
                 r'/use\s+(?:\[[^\]]*\]\s*)?(\d+)\b',
                 line, re.I):
@@ -287,19 +327,16 @@ def validate_macro(text):
         if reset:
             val = reset.group(1)
             parts = val.split('/')
+            # 3.3.5a supports modifier resets (reset=shift,
+            # reset=shift/15) alongside combat, target and
+            # seconds, combined with "/".
             if not all(
-                    re.match(r'^(combat|target|\d+)$', p, re.I)
+                    re.match(
+                        r'^(combat|target|\d+|shift|ctrl|alt)$',
+                        p, re.I)
                     for p in parts):
-                if re.search(r'shift|ctrl|alt', val, re.I):
-                    issues.append(
-                        'modifier castsequence reset is 6.0+ '
-                        f'syntax, suspect on 3.3.5a: reset={val}')
-                else:
-                    issues.append(
-                        f'suspicious castsequence reset={val}')
-        if cmd == 'castsequence' and ';' in rest:
-            issues.append(
-                'semicolon inside castsequence (suspect syntax)')
+                issues.append(
+                    f'suspicious castsequence reset={val}')
     for slot, count in use_slots.items():
         if count > 1:
             issues.append(
