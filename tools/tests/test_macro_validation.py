@@ -76,6 +76,25 @@ def test_modifier_reset_and_chain_are_valid():
     assert issues == []
 
 
+def test_mod_and_numeric_condition_forms():
+    # Bare mod/modifier = any modifier held; boolean conditions
+    # accept :0/:1; spaces after ':' are trimmed by the client.
+    for line in (
+            '/cast [mod] Cleave',
+            '/stopmacro [modifier]',
+            '/cast [modifier:shift] Cleave',
+            '/cast [modifier: shift] Cleave',
+            '/cast [dead:0] Heal',
+            '/cast [combat:1] Charge',
+            '/cast [nostance:1] Charge',
+            '/cast [btn:1] X'):
+        lines, verdict, issues = chatter_macro.validate_macro(line)
+        assert verdict == 'PASS', (line, issues)
+    # talent: is not a 3.3.5a condition (client s_conditionNames)
+    _, verdict, issues = chatter_macro.validate_macro('/cast [talent:1/3] X')
+    assert verdict == 'FAIL', issues
+
+
 def test_combined_modifier_conditions_pass():
     for line in (
             '/use [mod:shift/ctrl]14',
@@ -304,6 +323,7 @@ def main() -> int:
     test_validator_accepts_a_valid_macro()
     test_modifier_reset_and_chain_are_valid()
     test_combined_modifier_conditions_pass()
+    test_mod_and_numeric_condition_forms()
     test_user_verified_advanced_macros_pass()
     test_user_verified_command_aliases_pass()
     test_castsequence_comma_check_survives_chains()

@@ -66,9 +66,9 @@ CORE COMMANDS
 - /castglyph GlyphName
 
 CONDITIONS IN SQUARE BRACKETS (comma-combine several = ALL must be true: [flyable,nocombat])
-- Put "no" in front of a condition to invert it: nodead, nocombat, nostealth, noswimming, nomounted, noflyable, nopet, noexists
-- mod:shift, mod:ctrl, mod:alt, nomod; slash-combine modifiers: mod:shift/ctrl (shift OR ctrl held), nomod:shift/ctrl (neither held)
-- button:1 through button:5 (which mouse button clicked the macro)
+- Put "no" in front of a condition to invert it (lowercase, any token over 2 chars, arguments included): nodead, nocombat, nostealth, noswimming, nomounted, noflyable, nopet, noexists, nomod:shift/ctrl, nostance:1
+- mod / modifier (no argument = any modifier held), mod:shift, mod:ctrl, mod:alt, nomod; slash-combine modifiers: mod:shift/ctrl (shift OR ctrl held), nomod:shift/ctrl (neither held)
+- button:N or btn:N (which mouse button clicked the macro: 1-5 or LeftButton / RightButton / MiddleButton; names case-insensitive)
 - harm (target is hostile), nohelp; help (target is friendly), noharm
 - dead, nodead, exists, noexists
 - combat, nocombat, stealth, nostealth
@@ -77,10 +77,13 @@ CONDITIONS IN SQUARE BRACKETS (comma-combine several = ALL must be true: [flyabl
 - pet, nopet, pet:type
 - party (target is in your party), raid, group:party, group:raid
 - channeling:SpellName (you are channeling that spell)
-- stance:# or stance:Name; form:# (druid forms count)
+- stance:# or form:# (shapeshift form number, e.g. stance:1, stance:2, stance:3; no number = any form)
 - equipped:ItemName or equipped:SlotType (e.g. equipped:Shield, equipped:Two-Hand); worn:... works the same
-- spec:1, spec:2 (your talent specialization), talent:row/col (e.g. talent:1/3)
-- actionbar:# (which action bar the macro button sits on)
+- spec:1, spec:2 (active talent group)
+- actionbar:# (which action bar the macro button sits on), bonusbar:# (bonus action bar offset), vehicleui, unithasvehicleui (vehicle UI on you / on the target unit)
+- cursor:item|money|spell|merchant|macro|guildbankmoney|equipmentset (what the cursor holds)
+- An empty group [] is always true.
+- Boolean conditions (combat, exists, help, harm, party, raid, dead, flyable, indoors, outdoors, swimming, flying, mounted, stealth) also accept :0 / :1 to compare the value: [dead:0], [combat:1]
 - target=UnitId casts on a unit WITHOUT changing your current target. Shorthand @UnitId: @mouseover, @target, @targettarget, @focus, @pet, @player, @party1..4, @raid1..4
 - Example: /cast [@mouseover,help] Flash of Light; Flash of Light
 
@@ -183,18 +186,24 @@ _CONTRADICTORY_PAIRS = {
 
 # Slash-combined modifiers: mod:shift/ctrl matches shift OR ctrl
 # held; nomod:shift/ctrl matches when neither is held (3.3.5a
-# syntax used by the realm's working macros).
+# syntax used by the realm's working macros). Bare mod/modifier
+# means any modifier held; the boolean conditions take an optional
+# numeric argument (dead:0, combat:1).
 _MOD_COMBO = r'(?:shift|ctrl|alt)(?:/(?:shift|ctrl|alt))*'
+_ARG = r'(?::\s*\S+)?'
 COND_RE = re.compile(
-    r'^(?:nomod(?:' + _MOD_COMBO + r')?|(?:no)?(?:'
-    r'actionbar:\d+|bar:\d+|button:\d+|btn:\d+|leftbutton|rightbutton|'
-    r'middlebutton|button[45]|'
-    r'channeling(?::\S+)?|combat|dead|equipped:.+|worn:.+|exists|flyable|'
-    r'flying|group(?::party|:raid)?|harm|nohelp|help|noharm|indoors|'
-    r'mod:' + _MOD_COMBO + r'|modifier:' + _MOD_COMBO + r'|mounted|outdoors|'
-    r'party|pet(?::[a-z]+)?|raid|stance(?::\d+|\S+)?|form(?::\S+)?|'
-    r'spec:[12]|talent:\d+/\d+|stealth|swimming|target=[a-z0-9#]+|'
-    r'unithasvehicleui|vehicleui'
+    r'^(?:nomod(?::\s*' + _MOD_COMBO + r')?|(?:no)?(?:'
+    r'actionbar' + _ARG + r'|bar' + _ARG + r'|bonusbar' + _ARG + r'|'
+    r'button' + _ARG + r'|btn' + _ARG + r'|'
+    r'channeling' + _ARG + r'|combat' + _ARG + r'|dead' + _ARG + r'|'
+    r'equipped' + _ARG + r'|worn' + _ARG + r'|exists' + _ARG + r'|'
+    r'flyable' + _ARG + r'|flying' + _ARG + r'|group' + _ARG + r'|'
+    r'harm' + _ARG + r'|nohelp' + _ARG + r'|help' + _ARG + r'|noharm' + _ARG + r'|'
+    r'indoors' + _ARG + r'|mod(?:ifier)?(?::\s*' + _MOD_COMBO + r')?|'
+    r'mounted' + _ARG + r'|outdoors' + _ARG + r'|party' + _ARG + r'|'
+    r'pet' + _ARG + r'|raid' + _ARG + r'|stance' + _ARG + r'|form' + _ARG + r'|'
+    r'spec' + _ARG + r'|stealth' + _ARG + r'|swimming' + _ARG + r'|'
+    r'target=[a-z0-9#]+|unithasvehicleui|vehicleui|cursor' + _ARG +
     r'))$|^@[\w#]+$', re.I)
 
 RETAIL_PATTERNS = [
